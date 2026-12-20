@@ -1,6 +1,8 @@
 package ua.komunalka.app
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.DialogInterface
 import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
@@ -135,13 +137,13 @@ class MainActivity : Activity() {
         label("ИТОГО К ОПЛАТЕ"); root.addView(TextView(this).apply { text=money(total); textSize=32f; setTextColor(green); setTypeface(null,1); setPadding(0,8,0,20) })
         button("Сохранить месяц", {
             val input=EditText(this).apply { setText(SimpleDateFormat("MMMM yyyy",Locale("ru")).format(Date()).replaceFirstChar { it.uppercase() }); hint="Например: июль 2026" }
-            AlertDialog.Builder(this).setTitle("Название месяца").setView(input).setPositiveButton("Сохранить") { _,_->
+            AlertDialog.Builder(this).setTitle("Название месяца").setView(input).setPositiveButton("Сохранить", { _: DialogInterface, _: Int ->
                 val hist=a.optJSONArray("history") ?: JSONArray()
                 hist.put(JSONObject().apply { put("date",input.text.toString().ifBlank { "Месяц" });put("total",total);put("details",lines.joinToString("\n") { "${it.first}: ${money(it.second)}" });put("day",num(a,"day"));put("night",num(a,"night"));put("water",num(a,"water"));put("gas",num(a,"gas")) })
                 a.put("history",hist)
                 a.put("last",JSONObject().apply { put("day",num(a,"day"));put("night",num(a,"night"));put("water",num(a,"water"));put("gas",num(a,"gas")) })
                 save(); Toast.makeText(this,"Месяц сохранён, показания перенесены",Toast.LENGTH_LONG).show(); showHome()
-            }.setNegativeButton("Отмена",null).show()
+            }).setNegativeButton("Отмена", null).show()
         },true)
         button("Изменить показания", { showAddress() })
         button("На главную", { showHome() })
@@ -178,7 +180,7 @@ class MainActivity : Activity() {
                 val name=EditText(this).apply { setText(x.optString("date")); hint="Название месяца" }
                 val amount=EditText(this).apply { setText(x.optDouble("total").toString()); hint="Итого грн"; inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL }
                 val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(20,0,20,0); addView(name); addView(amount) }
-                AlertDialog.Builder(this).setTitle("Редактировать запись").setView(box).setPositiveButton("Сохранить") { _,_-> x.put("date",name.text.toString());x.put("total",amount.text.toString().replace(",",".").toDoubleOrNull() ?: x.optDouble("total"));save();showHistory() }.setNegativeButton("Отмена",null).show()
+                AlertDialog.Builder(this).setTitle("Редактировать запись").setView(box).setPositiveButton("Сохранить", { _: DialogInterface, _: Int -> x.put("date",name.text.toString());x.put("total",amount.text.toString().replace(",",".").toDoubleOrNull() ?: x.optDouble("total"));save();showHistory() }).setNegativeButton("Отмена",null).show()
             }); root.addView(TextView(this).apply { text=x.optString("details"); textSize=14f; setTextColor(dark); setPadding(10,0,10,8) }) }
         }
         button("Назад",{showHome()})
