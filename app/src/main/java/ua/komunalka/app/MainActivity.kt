@@ -19,9 +19,10 @@ class MainActivity : Activity() {
     private var address = 0
     private var data = JSONObject()
     private lateinit var root: LinearLayout
-    private val green = Color.rgb(23,107,85)
-    private val dark = Color.rgb(35,48,44)
-    private val pale = Color.rgb(242,247,244)
+    private val green = Color.rgb(22,105,189)
+    private val dark = Color.rgb(28,39,52)
+    private val pale = Color.rgb(245,247,250)
+    private val accent = Color.rgb(54,112,190)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,22 +47,28 @@ class MainActivity : Activity() {
     private fun save() { prefs.edit().putString("data", data.toString()).apply() }
     private fun addr() = data.getJSONObject("a$address")
     private fun makeRoot() {
-        root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(Color.WHITE); setPadding(22,18,22,20) }
+        root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(pale); setPadding(20,18,20,22) }
         val sc = ScrollView(this); sc.addView(root); setContentView(sc)
     }
-    private fun title(t:String) { root.addView(TextView(this).apply { text=t; textSize=26f; setTextColor(dark); setTypeface(null,1); setPadding(0,8,0,18) }) }
+    private fun title(t:String) { root.addView(TextView(this).apply { text=t; textSize=27f; setTextColor(dark); setTypeface(null,1); setPadding(0,8,0,18) }) }
     private fun button(t:String, action:()->Unit, primary:Boolean=false) {
-        val b=Button(this).apply { text=t; textSize=17f; isAllCaps=false; setOnClickListener { action() } }
-        if(primary) { b.setBackgroundColor(green); b.setTextColor(Color.WHITE) }
+        val b=Button(this).apply { text=t; textSize=16f; isAllCaps=false; setPadding(14,10,14,10); setOnClickListener { action() } }
+        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(if(primary) green else Color.rgb(225,232,240)))
+        b.setTextColor(if(primary) Color.WHITE else dark)
         root.addView(b, LinearLayout.LayoutParams(-1,-2).apply { setMargins(0,6,0,8) })
     }
-    private fun label(t:String) { root.addView(TextView(this).apply { text=t; textSize=17f; setTextColor(dark); setPadding(0,10,0,4) }) }
+    private fun label(t:String) { root.addView(TextView(this).apply { text=t; textSize=16f; setTextColor(dark); setPadding(0,10,0,4) }) }
     private fun field(t:String, value:String):EditText {
-        label(t)
-        return EditText(this).apply { setText(value); textSize=18f; inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL; setSingleLine(true); root.addView(this) }
+        return rowField(t,value,true)
     }
     private fun textField(t:String, value:String):EditText {
-        label(t); return EditText(this).apply { setText(value); textSize=18f; setSingleLine(true); root.addView(this) }
+        return rowField(t,value,false)
+    }
+    private fun rowField(t:String,value:String,numeric:Boolean):EditText {
+        val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(0,3,0,3) }
+        row.addView(TextView(this).apply { text=t; textSize=15f; setTextColor(dark) },LinearLayout.LayoutParams(0,-2,1f))
+        val edit=EditText(this).apply { setText(value); textSize=16f; setSingleLine(true); gravity=Gravity.END; setPadding(10,5,10,5); backgroundTintList=android.content.res.ColorStateList.valueOf(Color.rgb(190,202,216)); if(numeric) inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL }
+        row.addView(edit,LinearLayout.LayoutParams(130,-2)); root.addView(row); return edit
     }
     private fun num(o:JSONObject,k:String)=o.optDouble(k,0.0)
     private fun money(v:Double)=String.format(Locale("ru"),"%.2f грн",v)
@@ -126,12 +133,15 @@ class MainActivity : Activity() {
         var total=0.0
         for((name,value) in lines) { total+=value; label(name); root.addView(TextView(this).apply { text=money(value); textSize=20f; setTextColor(dark) }) }
         label("ИТОГО К ОПЛАТЕ"); root.addView(TextView(this).apply { text=money(total); textSize=32f; setTextColor(green); setTypeface(null,1); setPadding(0,8,0,20) })
-        button("Сохранить этот месяц", {
-            val hist=a.optJSONArray("history") ?: JSONArray()
-            hist.put(JSONObject().apply { put("date",SimpleDateFormat("yyyy-MM",Locale.getDefault()).format(Date()));put("total",total);put("details",lines.joinToString("\n") { "${it.first}: ${money(it.second)}" }) })
-            a.put("history",hist)
-            a.put("last",JSONObject().apply { put("day",num(a,"day"));put("night",num(a,"night"));put("water",num(a,"water"));put("gas",num(a,"gas")) })
-            save(); Toast.makeText(this,"Месяц сохранён. Показания перенесены!",Toast.LENGTH_LONG).show(); showHome()
+        button("Сохранить месяц", {
+            val input=EditText(this).apply { setText(SimpleDateFormat("MMMM yyyy",Locale("ru")).format(Date()).replaceFirstChar { it.uppercase() }); hint="Например: июль 2026" }
+            AlertDialog.Builder(this).setTitle("Название месяца").setView(input).setPositiveButton("Сохранить") { _,_->
+                val hist=a.optJSONArray("history") ?: JSONArray()
+                hist.put(JSONObject().apply { put("date",input.text.toString().ifBlank { "Месяц" });put("total",total);put("details",lines.joinToString("\n") { "${it.first}: ${money(it.second)}" });put("day",num(a,"day"));put("night",num(a,"night"));put("water",num(a,"water"));put("gas",num(a,"gas")) })
+                a.put("history",hist)
+                a.put("last",JSONObject().apply { put("day",num(a,"day"));put("night",num(a,"night"));put("water",num(a,"water"));put("gas",num(a,"gas")) })
+                save(); Toast.makeText(this,"Месяц сохранён, показания перенесены",Toast.LENGTH_LONG).show(); showHome()
+            }.setNegativeButton("Отмена",null).show()
         },true)
         button("Изменить показания", { showAddress() })
         button("На главную", { showHome() })
@@ -142,14 +152,16 @@ class MainActivity : Activity() {
             address=i; val a=addr()
             label("Адрес ${i+1}")
             val name=textField("Название адреса",a.optString("name","Адрес"))
-            val td=field("Тариф света — день",num(a,"tariffDay").toString())
-            val tn=field("Тариф света — ночь",num(a,"tariffNight").toString())
+            val lightRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+            val td=field("Свет день",num(a,"tariffDay").toString())
+            val night=CheckBox(this).apply { text="Ночной счётчик"; textSize=14f; isChecked=a.optBoolean("nightEnabled",true) }
+            lightRow.addView(night); root.addView(lightRow)
+            val tn=field("Свет ночь",num(a,"tariffNight").toString())
             val tw=field("Тариф воды",num(a,"tariffWater").toString())
             val tg=field("Тариф газа",num(a,"tariffGas").toString())
-            val night=CheckBox(this).apply { text="Есть ночной счётчик"; textSize=18f; isChecked=a.optBoolean("nightEnabled",true); root.addView(this) }
             val f=a.getJSONObject("fixed")
             val edits= mutableMapOf<String,EditText>()
-            for(k in f.keys()) edits[k]=field("Фиксированная плата — $k",f.optDouble(k,0.0).toString())
+            for(k in f.keys()) edits[k]=field("$k / мес.",f.optDouble(k,0.0).toString())
             button("Сохранить настройки адреса ${i+1}", {
                 try { a.put("name",name.text.toString().ifBlank{"Адрес ${i+1}"});a.put("tariffDay",parse(td));a.put("tariffNight",parse(tn));a.put("tariffWater",parse(tw));a.put("tariffGas",parse(tg));a.put("nightEnabled",night.isChecked);for((k,e) in edits)f.put(k,parse(e));save();Toast.makeText(this,"Сохранено",Toast.LENGTH_SHORT).show();showHome() }
                 catch(e:Exception){Toast.makeText(this,"Проверьте тарифы",Toast.LENGTH_LONG).show()}
@@ -162,7 +174,12 @@ class MainActivity : Activity() {
         for(i in 0..1) {
             label(data.getJSONObject("a$i").optString("name","Адрес ${i+1}"))
             val h=data.getJSONObject("a$i").optJSONArray("history") ?: JSONArray()
-            for(j in h.length()-1 downTo 0) { val x=h.getJSONObject(j); label("${x.optString("date")} — ${money(x.optDouble("total"))}"); root.addView(TextView(this).apply { text=x.optString("details"); textSize=15f; setTextColor(dark) }) }
+            for(j in h.length()-1 downTo 0) { val x=h.getJSONObject(j); button("✎ ${x.optString("date")} — ${money(x.optDouble("total"))}", {
+                val name=EditText(this).apply { setText(x.optString("date")); hint="Название месяца" }
+                val amount=EditText(this).apply { setText(x.optDouble("total").toString()); hint="Итого грн"; inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL }
+                val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(20,0,20,0); addView(name); addView(amount) }
+                AlertDialog.Builder(this).setTitle("Редактировать запись").setView(box).setPositiveButton("Сохранить") { _,_-> x.put("date",name.text.toString());x.put("total",amount.text.toString().replace(",",".").toDoubleOrNull() ?: x.optDouble("total"));save();showHistory() }.setNegativeButton("Отмена",null).show()
+            }); root.addView(TextView(this).apply { text=x.optString("details"); textSize=14f; setTextColor(dark); setPadding(10,0,10,8) }) }
         }
         button("Назад",{showHome()})
     }
