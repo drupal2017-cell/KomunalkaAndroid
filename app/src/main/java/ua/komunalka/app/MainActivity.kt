@@ -22,6 +22,7 @@ class MainActivity : Activity() {
     private var address = 0
     private var night = true
     private val services = arrayOf("Світло день","Світло ніч","Вода","Доставка води","Газ","Доставка газу","Мусор","Домофон","ОСББ","Інтернет")
+    private val fixedServices = arrayOf("Доставка води","Доставка газу","Мусор","Домофон","ОСББ","Інтернет")
     private val icons = arrayOf("☀️","🌙","💧","🚚","🔥","🚚","🗑","🔔","🏠","📶")
     private val fields = mutableMapOf<String, EditText>()
     private val tariffs = mutableMapOf<String, EditText>()
