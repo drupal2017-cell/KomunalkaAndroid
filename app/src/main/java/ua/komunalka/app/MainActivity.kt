@@ -21,9 +21,9 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("komunalka_data", MODE_PRIVATE) }
     private var address = 0
     private var night = true
-    private val services = arrayOf("Світло день","Світло ніч","Вода","Доставка води","Газ","Доставка газу","Мусор","Домофон","ОСББ","Інтернет")
+    private val services = arrayOf("Світло день","Світло ніч","Вода","Газ")
     private val fixedServices = arrayOf("Доставка води","Доставка газу","Мусор","Домофон","ОСББ","Інтернет")
-    private val icons = arrayOf("☀️","🌙","💧","🚚","🔥","🚚","🗑","🔔","🏠","📶")
+    private val icons = arrayOf("☀️","🌙","💧","🔥")
     private val fields = mutableMapOf<String, EditText>()
     private val tariffs = mutableMapOf<String, EditText>()
     private lateinit var monthName: EditText
@@ -49,8 +49,14 @@ class MainActivity : Activity() {
         val head=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         val title=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; addView(text("Комуналка",28f,ink,true)); addView(text("Щомісячний облік платежів",13f,muted)) }
         head.addView(title,LinearLayout.LayoutParams(0,-2,1f))
-        val addressBtn=TextView(this).apply { text="⌂  Адреса ${address+1}  ▾"; textSize=14f; setTextColor(blue); background=rounded(Color.WHITE); setPadding(pad(12),pad(10),pad(12),pad(10)); setOnClickListener { address=(address+1)%2; showHome() } }
-        head.addView(addressBtn); content.addView(head)
+        val addressControls=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.END }
+        val addressBtn=TextView(this).apply { text="⌂  ${prefs.getString("address_name_$address","Адрес ${address+1}")}  ▾"; textSize=14f; setTextColor(blue); background=rounded(Color.WHITE); setPadding(pad(12),pad(10),pad(12),pad(10)); setOnClickListener { address=(address+1)%2; showHome() } }
+        val editAddressBtn=TextView(this).apply { text="✎ Редагувати адресу"; textSize=12f; setTextColor(blue); setPadding(pad(4),pad(6),pad(4),pad(2)); setOnClickListener {
+            val edit=EditText(this@MainActivity).apply { setText(prefs.getString("address_name_$address","Адрес ${address+1}")); hint="Назва адреси" }
+            AlertDialog.Builder(this@MainActivity).setTitle("Назва адреси").setView(edit).setPositiveButton("Зберегти") { _,_-> prefs.edit().putString("address_name_$address",edit.text.toString().trim().ifEmpty { "Адрес ${address+1}" }).apply(); showHome() }.setNegativeButton("Скасувати",null).show()
+        } }
+        addressControls.addView(addressBtn); addressControls.addView(editAddressBtn)
+        head.addView(addressControls); content.addView(head)
         val summary=card(); summary.setBackgroundColor(Color.TRANSPARENT); summary.background=rounded(Color.rgb(226,237,255))
         summary.addView(text("Поточний місяць",14f,muted)); monthName=EditText(this).apply { setText(SimpleDateFormat("MMMM yyyy",Locale("uk")).format(Date())); textSize=21f; setTextColor(ink); setTypeface(null,Typeface.BOLD); background=null; hint="Наприклад, липень 2026" }
         summary.addView(monthName); content.addView(summary, margins(0,18,0,12))
@@ -60,11 +66,11 @@ class MainActivity : Activity() {
             val top=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
             val ico=TextView(this).apply { text=icons[i]; textSize=22f; gravity=Gravity.CENTER; background=rounded(Color.rgb(238,244,255),pad(14).toFloat()); setPadding(pad(8),pad(8),pad(8),pad(8)) }
             top.addView(ico)
-            val name=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(pad(12),0,0,0); addView(text(service,16f,ink,true)); addView(text(if(i<2) "Поточне показання" else "Сума / показання",12f,muted)) }
+            val name=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(pad(12),0,0,0); addView(text(service,16f,ink,true)); addView(text("Поточне показання лічильника",12f,muted)) }
             top.addView(name,LinearLayout.LayoutParams(0,-2,1f))
             if(i==1) { val sw=Switch(this).apply { isChecked=night; text="ніч"; textSize=12f; setOnCheckedChangeListener { _,v->night=v } }; top.addView(sw) }
             row.addView(top)
-            val input=EditText(this).apply { hint=if(i<2||i==2||i==4) "Введіть показання" else "Введіть суму"; inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL; textSize=16f; setTextColor(ink); background=rounded(Color.rgb(246,249,255),pad(12).toFloat()); setPadding(pad(12),pad(12),pad(12),pad(12)) }
+            val input=EditText(this).apply { hint="Введіть показання"; inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL; textSize=16f; setTextColor(ink); background=rounded(Color.rgb(246,249,255),pad(12).toFloat()); setPadding(pad(12),pad(12),pad(12),pad(12)) }
             fields[service]=input; row.addView(input,margins(0,12,0,0))
             content.addView(row,margins(0,0,0,10))
         }
