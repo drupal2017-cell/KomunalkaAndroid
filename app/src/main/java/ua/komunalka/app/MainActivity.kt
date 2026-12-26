@@ -90,8 +90,8 @@ class MainActivity : Activity() {
     private fun meterSnapshot(a:JSONObject,r:JSONObject):JSONObject{
         val out=JSONObject();for(k in keys)out.put(k,r.optString(k,"").replace(",",".").toDoubleOrNull()?:0.0);return out
     }
-    private fun calculate(a:JSONObject,r:JSONObject):Double{
-        val last=a.getJSONObject("last");val t=a.getJSONObject("tariffs");var sum=0.0
+    private fun calculate(a:JSONObject,r:JSONObject,previous:JSONObject=a.getJSONObject("last")):Double{
+        val last=previous;val t=a.getJSONObject("tariffs");var sum=0.0
         keys.forEachIndexed{i,k->
             val now=r.optString(k,"").replace(",",".").toDoubleOrNull()?:0.0
             val tariff=t.optString(k,"0").replace(",",".").toDoubleOrNull()?:0.0
