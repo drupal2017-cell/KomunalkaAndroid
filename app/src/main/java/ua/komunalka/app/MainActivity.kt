@@ -94,7 +94,15 @@ class MainActivity : Activity() {
     }
     private fun tariffScreen() {
         val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(pad(20),pad(12),pad(20),pad(4)) }
-        services.forEach { s -> val e=EditText(this).apply { hint="$s — тариф"; inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL; setText(prefs.getString("tariff_${address}_$s","")); }; tariffs[s]=e; box.addView(e) }
+        (services + fixedServices).forEach { s ->
+            val e=EditText(this).apply {
+                hint="$s — тариф / ціна"
+                inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                setText(prefs.getString("tariff_${address}_$s",""))
+            }
+            tariffs[s]=e
+            box.addView(e)
+        }
         AlertDialog.Builder(this).setTitle("Тарифи • адреса ${address+1}").setView(ScrollView(this).apply { addView(box) }).setPositiveButton("Зберегти") { _,_->tariffs.forEach{(k,v)->prefs.edit().putString("tariff_${address}_$k",v.text.toString()).apply()}; Toast.makeText(this,"Тарифи збережено",Toast.LENGTH_SHORT).show() }.setNegativeButton("Скасувати",null).show()
     }
     private fun backupMenu() {
