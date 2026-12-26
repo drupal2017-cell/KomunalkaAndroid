@@ -1,8 +1,9 @@
 package ua.komunalka.app
-
 import android.app.*
 import android.content.*
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.*
@@ -12,126 +13,50 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class MainActivity : Activity() {
-    private val prefs by lazy { getSharedPreferences("komunalka_v2", MODE_PRIVATE) }
-    private var data = JSONObject()
-    private var address = 0
-    private val blue = Color.rgb(21,84,192)
-    private val navy = Color.rgb(20,43,73)
-    private val bg = Color.rgb(239,243,251)
-    private val ink = Color.rgb(28,35,48)
-    private val services = listOf("Свет день","Свет ночь","Вода","Доставка воды","Газ","Доставка газа","Мусор","Домофон","ОСББ","Интернет")
-    private val keys = listOf("day","night","water","waterDelivery","gas","gasDelivery","trash","intercom","osbb","internet")
-    private lateinit var root: LinearLayout
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); load(); home() }
-    private fun defaultAddress() = JSONObject().apply {
-        put("name","Адрес ${address+1}"); put("nightEnabled",true)
-        val readings=JSONObject(); val tariffs=JSONObject(); val last=JSONObject()
-        keys.forEach { readings.put(it,""); tariffs.put(it,"0"); last.put(it,0.0) }
-        put("readings",readings); put("tariffs",tariffs); put("last",last); put("history",JSONArray())
-    }
-    private fun load() {
-        data=try { JSONObject(prefs.getString("data","{}") ?: "{}") } catch(_:Exception){JSONObject()}
-        for(i in 0..1) if(!data.has("a$i")) { address=i; data.put("a$i",defaultAddress()) }
-    }
-    private fun save(){prefs.edit().putString("data",data.toString()).apply()}
-    private fun addr()=data.getJSONObject("a$address")
-    private fun money(v:Double)=String.format(Locale.US,"%,.2f грн",v).replace(',',' ')
-    private fun makeRoot(){
-        root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(16,14,16,18);setBackgroundColor(bg)}
-        val scroll=ScrollView(this);scroll.addView(root);setContentView(scroll)
-    }
-    private fun heading(s:String){root.addView(TextView(this).apply{text=s;textSize=26f;setTypeface(null,1);setTextColor(navy);setPadding(2,8,2,16)})}
-    private fun label(s:String,bold:Boolean=false,size:Float=16f){root.addView(TextView(this).apply{text=s;textSize=size;setTextColor(ink);if(bold)setTypeface(null,1);setPadding(2,8,2,4)})}
-    private fun btn(s:String,primary:Boolean=false,action:()->Unit){
-        val b=Button(this).apply{text=s;textSize=16f;isAllCaps=false;setTextColor(if(primary)Color.WHITE else navy);setOnClickListener{action()};backgroundTintList=android.content.res.ColorStateList.valueOf(if(primary)blue else Color.rgb(220,229,243))}
-        root.addView(b,LinearLayout.LayoutParams(-1,-2).apply{setMargins(0,6,0,8)})
-    }
-    private fun card():LinearLayout=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(14,10,14,10);background=android.graphics.drawable.GradientDrawable().apply{setColor(Color.WHITE);cornerRadius=22f;setStroke(1,Color.rgb(220,226,237))}}
-    private fun home(){
-        makeRoot();heading("⌂  Комуналка")
-        label("Выберите адрес",true)
-        for(i in 0..1){val a=data.getJSONObject("a$i");btn("${a.optString("name")}   ›",true){address=i;entry()}}
-        btn("История месяцев"){history()}
-        btn("Тарифы и настройки"){settings()}
-        btn("Резервная копия / восстановление"){backupMenu()}
-        label("Данные хранятся на телефоне",false,13f)
-    }
-    private fun entry(){
-        val a=addr();val r=a.getJSONObject("readings");val last=a.getJSONObject("last")
-        makeRoot();heading("⌂  ${a.optString("name")}")
-        label("Показания",true,20f)
-        val night=CheckBox(this).apply{text="Есть ночной счётчик";textSize=15f;isChecked=a.optBoolean("nightEnabled",true);setTextColor(ink)}
-        root.addView(night)
-        val edits=mutableMapOf<String,EditText>()
-        for(i in services.indices){
-            if(i==1&&!night.isChecked) continue
-            val row=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,4,0,6)}
-            row.addView(TextView(this).apply{text=services[i];textSize=18f;setTypeface(null,1);setTextColor(navy);setPadding(2,2,2,2)})
-            val e=EditText(this).apply{hint="Новые показания / сумма";textSize=20f;setSingleLine(true);inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;setText(r.optString(keys[i],""));setPadding(12,8,12,8);backgroundTintList=android.content.res.ColorStateList.valueOf(Color.rgb(170,185,207))}
-            row.addView(e,LinearLayout.LayoutParams(-1,-2));root.addView(row);edits[keys[i]]=e
-        }
-        btn("Сохранить месяц",true){
-            try{
-                val current=JSONObject()
-                keys.forEach{ k-> current.put(k,edits[k]?.text?.toString()?.trim() ?: r.optString(k,"")) }
-                val titleInput=EditText(this).apply{setText(SimpleDateFormat("MMMM yyyy",Locale("ru")).format(Date()).replaceFirstChar{it.uppercase()});hint="Например: Июль 2026"}
-                AlertDialog.Builder(this).setTitle("Название месяца").setView(titleInput).setPositiveButton("Сохранить"){_,_->
-                    val total=calculate(a,current)
-                    val h=a.getJSONArray("history")
-                    h.put(JSONObject().apply{put("title",titleInput.text.toString().ifBlank{"Месяц"});put("readings",current);put("total",total);put("last",JSONObject(a.getJSONObject("last").toString()));put("nightEnabled",night.isChecked)})
-                    a.put("last",meterSnapshot(a,current));a.put("readings",JSONObject());keys.forEach{a.getJSONObject("readings").put(it,"")}
-                    a.put("nightEnabled",night.isChecked);save();showSaved(total)
-                }.setNegativeButton("Отмена",null).show()
-            }catch(_:Exception){Toast.makeText(this,"Проверьте введённые значения",Toast.LENGTH_LONG).show()}
-        }
-        btn("Тарифы"){settings()};btn("На главную"){home()}
-    }
-    private fun meterSnapshot(a:JSONObject,r:JSONObject):JSONObject{
-        val out=JSONObject();for(k in keys)out.put(k,r.optString(k,"").replace(",",".").toDoubleOrNull()?:0.0);return out
-    }
-    private fun calculate(a:JSONObject,r:JSONObject,previous:JSONObject=a.getJSONObject("last")):Double{
-        val last=previous;val t=a.getJSONObject("tariffs");var sum=0.0
-        keys.forEachIndexed{i,k->
-            val now=r.optString(k,"").replace(",",".").toDoubleOrNull()?:0.0
-            val tariff=t.optString(k,"0").replace(",",".").toDoubleOrNull()?:0.0
-            val amount=if(i in listOf(0,1,2,4)) (now-last.optDouble(k,0.0)).coerceAtLeast(0.0) else now
-            if(i!=1||a.optBoolean("nightEnabled",true))sum+=amount*tariff
-        };return sum
-    }
-    private fun showSaved(total:Double){makeRoot();heading("Месяц сохранён");label("Итого к оплате",true);label(money(total),true,30f);label("Поля показаний очищены — можно вводить следующий месяц.");btn("На главную",true){home()};btn("История"){history()}}
-    private fun history(){
-        makeRoot();heading("▦  История месяцев")
-        for(i in 0..1){val a=data.getJSONObject("a$i");label(a.optString("name"),true)
-            val h=a.getJSONArray("history")
-            for(j in h.length()-1 downTo 0){val x=h.getJSONObject(j);btn("${x.optString("title")}   ${money(x.optDouble("total"))}   ›"){address=i;editMonth(j)}}
-        };btn("Назад"){home()}
-    }
-    private fun editMonth(index:Int){
-        val a=addr();val h=a.getJSONArray("history");val x=h.getJSONObject(index);val r=x.getJSONObject("readings")
-        makeRoot();heading("←  Редактировать месяц")
-        val titleEdit=EditText(this).apply{setText(x.optString("title"));hint="Название месяца";textSize=20f};root.addView(titleEdit)
-        val edits=mutableMapOf<String,EditText>()
-        val night=CheckBox(this).apply{text="Есть ночной счётчик";isChecked=x.optBoolean("nightEnabled",true);setTextColor(ink)};root.addView(night)
-        for(i in services.indices){if(i==1&&!night.isChecked)continue;label(services[i],true,18f);val e=EditText(this).apply{setText(r.optString(keys[i],""));hint="Показания / сумма";textSize=20f;inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL};root.addView(e);edits[keys[i]]=e}
-        btn("Сохранить изменения",true){
-            val nr=JSONObject();keys.forEach{k->nr.put(k,edits[k]?.text?.toString()?.trim()?:r.optString(k,""))}
-            x.put("title",titleEdit.text.toString());x.put("readings",nr);x.put("nightEnabled",night.isChecked);x.put("total",calculate(a,nr,x.optJSONObject("last")?:a.getJSONObject("last")));save();history()
-        };btn("Отмена"){history()}
-    }
-    private fun settings(){
-        makeRoot();heading("Тарифы и адреса")
-        for(i in 0..1){address=i;val a=addr();label("Адрес ${i+1}",true)
-            val name=EditText(this).apply{setText(a.optString("name"));hint="Название адреса"};root.addView(name)
-            val night=CheckBox(this).apply{text="Есть ночной счётчик";isChecked=a.optBoolean("nightEnabled",true);setTextColor(ink)};root.addView(night)
-            val t=a.getJSONObject("tariffs");val edits=mutableMapOf<String,EditText>()
-            for(k in keys){label("$k — тариф",true);val e=EditText(this).apply{setText(t.optString(k,"0"));hint="Тариф";textSize=18f;inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL};root.addView(e);edits[k]=e}
-            btn("Сохранить адрес ${i+1}",true){a.put("name",name.text.toString().ifBlank{"Адрес ${i+1}"});a.put("nightEnabled",night.isChecked);edits.forEach{(k,e)->t.put(k,e.text.toString().trim().ifBlank{"0"})};save();Toast.makeText(this,"Сохранено",Toast.LENGTH_SHORT).show()}
-        };btn("Назад"){home()}
-    }
-    private fun backupMenu(){AlertDialog.Builder(this).setTitle("Резервная копия").setItems(arrayOf("Сохранить копию в файл / Google Drive","Восстановить из файла")){_,which->
-        val intent=Intent(if(which==0)Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="application/json";if(which==0)putExtra(Intent.EXTRA_TITLE,"Komunalka_backup.json")}
-        startActivityForResult(intent,if(which==0)10 else 11)
-    }.show()}
-    override fun onActivityResult(requestCode:Int,resultCode:Int,dataIntent:Intent?){super.onActivityResult(requestCode,resultCode,dataIntent);if(resultCode!=RESULT_OK||dataIntent?.data==null)return;try{val uri=dataIntent.data!!;if(requestCode==10)contentResolver.openOutputStream(uri)?.use{it.write(data.toString(2).toByteArray())};if(requestCode==11){data=JSONObject(contentResolver.openInputStream(uri)!!.bufferedReader().readText());save();home()}}catch(_:Exception){Toast.makeText(this,"Ошибка резервной копии",Toast.LENGTH_LONG).show()}}
+class MainActivity: Activity(){
+ private val pref by lazy{getSharedPreferences("komunalka",MODE_PRIVATE)}
+ private var db=JSONObject(); private var current=0
+ private val blue=Color.rgb(20,80,190); private val navy=Color.rgb(19,42,70); private val bg=Color.rgb(239,243,251); private val ink=Color.rgb(26,35,48)
+ private val labels=listOf("Свет день","Свет ночь","Вода","Доставка воды","Газ","Доставка газа","Мусор","Домофон","ОСББ","Интернет")
+ private val keys=listOf("day","night","water","waterDelivery","gas","gasDelivery","trash","intercom","osbb","internet")
+ private lateinit var page:LinearLayout
+ override fun onCreate(b:Bundle?){super.onCreate(b);db=try{JSONObject(pref.getString("db","{}")!!)}catch(e:Exception){JSONObject()};for(i in 0..1)if(!db.has("a$i"))db.put("a$i",newAddress(i));save();home()}
+ private fun newAddress(i:Int)=JSONObject().apply{put("name","Адрес ${i+1}");put("night",true);put("tariffs",JSONObject().apply{keys.forEach{put(it,"0")}});put("last",JSONObject().apply{keys.forEach{put(it,0.0)}});put("history",JSONArray())}
+ private fun a()=db.getJSONObject("a$current")
+ private fun save(){pref.edit().putString("db",db.toString()).apply()}
+ private fun shape(color:Int,r:Float=20f,stroke:Int=0)=GradientDrawable().apply{setColor(color);cornerRadius=r;if(stroke!=0)setStroke(1,stroke)}
+ private fun setup(title:String){
+  val sc=ScrollView(this);sc.setBackgroundColor(bg);page=LinearLayout(this).apply{orientation=1;setPadding(16,12,16,20)};sc.addView(page);setContentView(sc)
+  val top=LinearLayout(this).apply{orientation=0;gravity=Gravity.CENTER_VERTICAL;setPadding(4,8,4,16)}
+  val t=TextView(this).apply{text="⌂   $title";textSize=25f;setTextColor(navy);setTypeface(null,Typeface.BOLD)}
+  top.addView(t,LinearLayout.LayoutParams(0,-2,1f));top.addView(TextView(this).apply{text="⚙";textSize=26f;setTextColor(navy)});page.addView(top)
+ }
+ private fun text(s:String,size:Float=16f,bold:Boolean=false,color:Int=ink)=TextView(this).apply{text=s;textSize=size;setTextColor(color);if(bold)setTypeface(null,Typeface.BOLD);setPadding(4,6,4,6)}
+ private fun card():LinearLayout=LinearLayout(this).apply{orientation=1;setPadding(14,12,14,12);background=shape(Color.WHITE,24f,Color.rgb(222,228,238));elevation=2f}
+ private fun button(s:String,primary:Boolean=false,fn:()->Unit){val b=Button(this).apply{text=s;textSize=16f;isAllCaps=false;setTypeface(null,Typeface.BOLD);setTextColor(if(primary)Color.WHITE else navy);background=shape(if(primary)blue else Color.rgb(224,232,246),18f);setOnClickListener{fn()}};page.addView(b,LinearLayout.LayoutParams(-1,58).apply{setMargins(0,6,0,8)})}
+ private fun home(){
+  setup("Комуналка");val c=card();c.addView(text("Выберите адрес",17f,true));for(i in 0..1){val b=Button(this).apply{text=db.getJSONObject("a$i").optString("name")+"   ›";isAllCaps=false;textSize=18f;setTextColor(navy);background=shape(Color.rgb(240,245,252),16f);setOnClickListener{current=i;entry()}};c.addView(b)};page.addView(c)
+  button("▦   История месяцев"){history()};button("⚙   Тарифы и настройки"){settings()};button("☁   Резервная копия"){backup()}
+ }
+ private fun entry(){
+  setup(a().optString("name"));val c=card();c.addView(text("Показания",20f,true,blue))
+  val night=CheckBox(this).apply{text="Есть ночной счётчик";isChecked=a().optBoolean("night",true);textSize=15f;setTextColor(ink)};c.addView(night)
+  val fields=mutableMapOf<String,EditText>()
+  for(i in labels.indices){if(i==1&&!night.isChecked)continue
+   val row=LinearLayout(this).apply{orientation=0;gravity=Gravity.CENTER_VERTICAL;setPadding(0,5,0,5)}
+   val lab=TextView(this).apply{text=labels[i];textSize=17f;setTypeface(null,Typeface.BOLD);setTextColor(navy)}
+   row.addView(lab,LinearLayout.LayoutParams(0,-2,1.15f))
+   val e=EditText(this).apply{hint="Ввести значение";textSize=18f;setSingleLine();inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;setPadding(10,8,10,8);background=shape(Color.WHITE,12f,Color.rgb(175,188,207))}
+   row.addView(e,LinearLayout.LayoutParams(0,52,1f));c.addView(row);fields[keys[i]]=e
+  };page.addView(c)
+  button("▣   Сохранить месяц",true){val values=JSONObject();keys.forEach{values.put(it,fields[it]?.text?.toString()?.trim()?: "")};val name=EditText(this).apply{setText(SimpleDateFormat("MMMM yyyy",Locale("ru")).format(Date()).replaceFirstChar{it.uppercase()});textSize=19f};AlertDialog.Builder(this).setTitle("Название месяца").setView(name).setPositiveButton("Сохранить"){_,_->val total=calc(values,a().getJSONObject("last"));val h=a().getJSONArray("history");h.put(JSONObject().apply{put("title",name.text.toString());put("values",values);put("last",JSONObject(a().getJSONObject("last").toString()));put("night",night.isChecked);put("total",total)});a().put("last",snapshot(values));a().put("night",night.isChecked);save();home()}.setNegativeButton("Отмена",null).show()}
+  button("Тарифы"){settings()};button("На главную"){home()}
+ }
+ private fun snapshot(v:JSONObject)=JSONObject().apply{keys.forEach{k->put(k,v.optString(k,"").replace(",",".").toDoubleOrNull()?:0.0)}}
+ private fun calc(v:JSONObject,last:JSONObject):Double{var total=0.0;val t=a().getJSONObject("tariffs");keys.forEachIndexed{i,k->val now=v.optString(k,"").replace(",",".").toDoubleOrNull()?:0.0;val rate=t.optString(k,"0").replace(",",".").toDoubleOrNull()?:0.0;val use=if(i in listOf(0,1,2,4))(now-last.optDouble(k)).coerceAtLeast(0.0) else now;if(i!=1||a().optBoolean("night",true))total+=use*rate};return total}
+ private fun history(){setup("История");for(i in 0..1){current=i;val c=card();c.addView(text(a().optString("name"),18f,true));val h=a().getJSONArray("history");for(j in h.length()-1 downTo 0){val x=h.getJSONObject(j);val b=Button(this).apply{text="▦   ${x.optString("title")}     ${"%.2f".format(x.optDouble("total"))} грн   ›";isAllCaps=false;textSize=16f;setTextColor(navy);background=shape(Color.rgb(243,247,253),14f);setOnClickListener{edit(i,j)}};c.addView(b)};page.addView(c)};button("На главную"){home()}}
+ private fun edit(addr:Int,index:Int){current=addr;val x=a().getJSONArray("history").getJSONObject(index);setup("Редактировать месяц");val c=card();val title=EditText(this).apply{setText(x.optString("title"));hint="Название месяца";textSize=20f};c.addView(text("Название месяца",16f,true));c.addView(title);val night=CheckBox(this).apply{text="Есть ночной счётчик";isChecked=x.optBoolean("night",true);setTextColor(ink)};c.addView(night);val v=x.getJSONObject("values");val edits=mutableMapOf<String,EditText>();for(i in labels.indices){if(i==1&&!night.isChecked)continue;c.addView(text(labels[i],17f,true,navy));val e=EditText(this).apply{setText(v.optString(keys[i],""));textSize=18f;hint="Показания / сумма";inputType=2 or 8192};c.addView(e);edits[keys[i]]=e};page.addView(c);button("✓   Сохранить изменения",true){val nv=JSONObject();keys.forEach{nv.put(it,edits[it]?.text?.toString()?:v.optString(it,""))};x.put("title",title.text.toString());x.put("values",nv);x.put("night",night.isChecked);x.put("total",calc(nv,x.optJSONObject("last")?:a().getJSONObject("last")));save();history()};button("Отмена"){history()}}
+ private fun settings(){setup("Тарифы");for(i in 0..1){current=i;val c=card();val name=EditText(this).apply{setText(a().optString("name"));hint="Название адреса";textSize=18f};c.addView(name);val t=a().getJSONObject("tariffs");val es=mutableMapOf<String,EditText>();for(k in keys){val row=LinearLayout(this).apply{orientation=0;gravity=Gravity.CENTER_VERTICAL};row.addView(text(labels[keys.indexOf(k)],16f,true),LinearLayout.LayoutParams(0,-2,1f));val e=EditText(this).apply{setText(t.optString(k,"0"));hint="Тариф";textSize=18f;inputType=2 or 8192};row.addView(e,LinearLayout.LayoutParams(110,50));c.addView(row);es[k]=e};page.addView(c);button("Сохранить ${name.text}",true){a().put("name",name.text.toString());es.forEach{(k,e)->t.put(k,e.text.toString())};save();Toast.makeText(this,"Сохранено",0).show()}};button("Назад"){home()}}
+ private fun backup(){val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="application/json";putExtra(Intent.EXTRA_TITLE,"Komunalka_backup.json")};startActivityForResult(intent,1)}
+ override fun onActivityResult(r:Int,c:Int,d:Intent?){super.onActivityResult(r,c,d);if(r==1&&c==RESULT_OK&&d?.data!=null)try{contentResolver.openOutputStream(d.data!!)?.use{it.write(db.toString(2).toByteArray())}}catch(e:Exception){Toast.makeText(this,"Не удалось сохранить копию",1).show()}}
 }
