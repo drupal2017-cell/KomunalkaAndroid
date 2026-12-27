@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     private val tariffs = mutableMapOf<String, EditText>()
     private lateinit var monthName: EditText
     private lateinit var content: LinearLayout
+    private var editingIndex: Int = -1
 
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); showHome() }
 
@@ -74,7 +75,8 @@ class MainActivity : Activity() {
             fields[service]=input; row.addView(input,margins(0,12,0,0))
             content.addView(row,margins(0,0,0,10))
         }
-        content.addView(button("💙  Зберегти місяць") { saveMonth() },margins(0,10,0,8))
+        content.addView(button("🧮  Рассчитать") { calculateAndShow() },margins(0,10,0,8))
+        content.addView(button("💙  Сохранить месяц") { saveMonth() },margins(0,0,0,8))
         val secondary=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         secondary.addView(button("Історія") { history() },LinearLayout.LayoutParams(0,-2,1f))
         secondary.addView(button("Тарифи") { tariffScreen() },LinearLayout.LayoutParams(0,-2,1f).apply { leftMargin=pad(8) })
@@ -82,22 +84,70 @@ class MainActivity : Activity() {
         content.addView(button("Резервна копія / відновлення") { backupMenu() },margins(0,10,0,0))
     }
     private fun margins(l:Int,t:Int,r:Int,b:Int)=LinearLayout.LayoutParams(-1,-2).apply { setMargins(pad(l),pad(t),pad(r),pad(b)) }
+    private fun lastSavedValues(): JSONObject {
+        val arr=JSONArray(prefs.getString("history_$address","[]"))
+        return if(arr.length()>0) arr.getJSONObject(arr.length()-1).optJSONObject("values")?:JSONObject() else JSONObject()
+    }
+    private fun calculationText(values: JSONObject, previous: JSONObject, month: String): String {
+        val lines=StringBuilder("Расчёт: $month\\nАдрес: ${prefs.getString("address_name_$address","Адрес ${address+1}")}\\n\\n")
+        var total=0.0
+        services.forEach { service ->
+            val current=values.optString(service,"").replace(",",".").toDoubleOrNull()?:0.0
+            val old=previous.optString(service,"0").replace(",",".").toDoubleOrNull()?:0.0
+            val usage=(current-old).coerceAtLeast(0.0)
+            val rate=prefs.getString("tariff_${address}_$service","0")?.replace(",",".")?.toDoubleOrNull()?:0.0
+            val sum=usage*rate; total+=sum
+            lines.append("$service\\n  Предыдущие: $old  •  Текущие: $current\\n  Расход: $usage × тариф $rate = ${"%.2f".format(Locale.US,sum)}\\n\\n")
+        }
+        fixedServices.forEach { service ->
+            val rate=prefs.getString("tariff_${address}_$service","0")?.replace(",",".")?.toDoubleOrNull()?:0.0
+            total+=rate; lines.append("$service: ${"%.2f".format(Locale.US,rate)} грн\\n")
+        }
+        lines.append("\\nИТОГО: ${"%.2f".format(Locale.US,total)} грн")
+        return lines.toString()
+    }
+    private fun calculateAndShow() {
+        val values=JSONObject(); fields.forEach { (k,v)-> values.put(k,v.text.toString()) }
+        val report=calculationText(values,lastSavedValues(),monthName.text.toString())
+        AlertDialog.Builder(this).setTitle("Расчёт коммуналки").setMessage(report)
+            .setPositiveButton("Понятно",null).show()
+    }
     private fun saveMonth() {
         val key="history_$address"; val arr=JSONArray(prefs.getString(key,"[]"))
         val obj=JSONObject(); obj.put("month",monthName.text.toString()); obj.put("night",night)
-        val vals=JSONObject(); fields.forEach { (k,v)-> vals.put(k,v.text.toString()) }; obj.put("values",vals); arr.put(obj)
+        val vals=JSONObject(); fields.forEach { (k,v)-> vals.put(k,v.text.toString()) }; obj.put("values",vals)
+        val previous=if(editingIndex>=0 && editingIndex<arr.length()) arr.getJSONObject(editingIndex).optJSONObject("values")?:JSONObject() else lastSavedValues()
+        obj.put("calculation",calculationText(vals,previous,monthName.text.toString()))
+        // Один записанный месяц — одна запись. Повторное сохранение обновляет её.
+        var existingIndex = editingIndex
+        if(existingIndex < 0) {
+            for(i in 0 until arr.length()) {
+                if(arr.getJSONObject(i).optString("month").trim().equals(monthName.text.toString().trim(), ignoreCase=true)) {
+                    existingIndex=i
+                    break
+                }
+            }
+        }
+        if(existingIndex>=0 && existingIndex<arr.length()) arr.put(existingIndex,obj) else arr.put(obj)
         prefs.edit().putString(key,arr.toString()).apply()
-        Toast.makeText(this,"Місяць збережено",Toast.LENGTH_LONG).show()
+        editingIndex=-1
+        Toast.makeText(this,"Месяц сохранён",Toast.LENGTH_LONG).show()
         fields.values.forEach { it.setText("") }
     }
     private fun history() {
         val arr=JSONArray(prefs.getString("history_$address","[]")); val names=ArrayList<String>()
-        for(i in 0 until arr.length()) names.add(arr.getJSONObject(i).optString("month","Місяць"))
-        AlertDialog.Builder(this).setTitle("Історія платежів").setItems(names.toTypedArray()) { _,which ->
-            val o=arr.getJSONObject(which); monthName.setText(o.optString("month")); val vals=o.optJSONObject("values")?:JSONObject()
-            fields.forEach { (k,v)->v.setText(vals.optString(k,"")) }
-            Toast.makeText(this,"Запис відкрито для редагування. Збережіть його як новий місяць.",Toast.LENGTH_LONG).show()
-        }.setPositiveButton("Закрити",null).show()
+        for(i in 0 until arr.length()) names.add(arr.getJSONObject(i).optString("month","Месяц"))
+        AlertDialog.Builder(this).setTitle("История платежей").setItems(names.toTypedArray()) { _,which ->
+            val o=arr.getJSONObject(which); val vals=o.optJSONObject("values")?:JSONObject()
+            val previous=if(which>0) arr.getJSONObject(which-1).optJSONObject("values")?:JSONObject() else JSONObject()
+            val details=calculationText(vals,previous,o.optString("month"))
+            AlertDialog.Builder(this).setTitle(o.optString("month")).setMessage(details)
+                .setPositiveButton("Редактировать") { _,_->
+                    editingIndex=which; monthName.setText(o.optString("month"))
+                    fields.forEach { (k,v)->v.setText(vals.optString(k,"")) }
+                    Toast.makeText(this,"Измените показания и нажмите Рассчитать, затем Сохранить месяц",Toast.LENGTH_LONG).show()
+                }.setNegativeButton("Закрыть",null).show()
+        }.setNegativeButton("Закрыть",null).show()
     }
     private fun tariffScreen() {
         val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(pad(20),pad(12),pad(20),pad(4)) }
