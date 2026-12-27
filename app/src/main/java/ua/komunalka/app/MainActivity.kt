@@ -75,8 +75,8 @@ class MainActivity : Activity() {
             fields[service]=input; row.addView(input,margins(0,12,0,0))
             content.addView(row,margins(0,0,0,10))
         }
-        content.addView(button("🧮  Рассчитать") { calculateAndShow() },margins(0,10,0,8))
-        content.addView(button("💙  Сохранить месяц") { saveMonth() },margins(0,0,0,8))
+        content.addView(button("🧮  Розрахувати") { calculateAndShow() },margins(0,10,0,8))
+        content.addView(button("💙  Зберегти місяць") { saveMonth() },margins(0,0,0,8))
         val secondary=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         secondary.addView(button("Історія") { history() },LinearLayout.LayoutParams(0,-2,1f))
         secondary.addView(button("Тарифи") { tariffScreen() },LinearLayout.LayoutParams(0,-2,1f).apply { leftMargin=pad(8) })
@@ -89,7 +89,7 @@ class MainActivity : Activity() {
         return if(arr.length()>0) arr.getJSONObject(arr.length()-1).optJSONObject("values")?:JSONObject() else JSONObject()
     }
     private fun calculationText(values: JSONObject, previous: JSONObject, month: String): String {
-        val lines=StringBuilder("Расчёт: $month\\nАдрес: ${prefs.getString("address_name_$address","Адрес ${address+1}")}\\n\\n")
+        val lines=StringBuilder("МІСЯЦЬ: $month\nАДРЕСА: ${prefs.getString("address_name_$address","Адрес ${address+1}")}\n\nПОКАЗНИКИ ЛІЧИЛЬНИКІВ\n")
         var total=0.0
         services.forEach { service ->
             val current=values.optString(service,"").replace(",",".").toDoubleOrNull()?:0.0
@@ -97,20 +97,24 @@ class MainActivity : Activity() {
             val usage=(current-old).coerceAtLeast(0.0)
             val rate=prefs.getString("tariff_${address}_$service","0")?.replace(",",".")?.toDoubleOrNull()?:0.0
             val sum=usage*rate; total+=sum
-            lines.append("$service\\n  Предыдущие: $old  •  Текущие: $current\\n  Расход: $usage × тариф $rate = ${"%.2f".format(Locale.US,sum)}\\n\\n")
+            lines.append("$service\n")
+            lines.append("  Було: $old   Стало: $current\n")
+            lines.append("  Споживання: $usage × тариф $rate = ${"%.2f".format(Locale.US,sum)} грн\n\n")
         }
+        lines.append("ФІКСОВАНІ ПОСЛУГИ\n")
         fixedServices.forEach { service ->
             val rate=prefs.getString("tariff_${address}_$service","0")?.replace(",",".")?.toDoubleOrNull()?:0.0
-            total+=rate; lines.append("$service: ${"%.2f".format(Locale.US,rate)} грн\\n")
+            total+=rate
+            lines.append("$service — ${"%.2f".format(Locale.US,rate)} грн\n")
         }
-        lines.append("\\nИТОГО: ${"%.2f".format(Locale.US,total)} грн")
+        lines.append("\n────────────────────\nЗАГАЛЬНА СУМА: ${"%.2f".format(Locale.US,total)} грн")
         return lines.toString()
     }
     private fun calculateAndShow() {
         val values=JSONObject(); fields.forEach { (k,v)-> values.put(k,v.text.toString()) }
         val report=calculationText(values,lastSavedValues(),monthName.text.toString())
-        AlertDialog.Builder(this).setTitle("Расчёт коммуналки").setMessage(report)
-            .setPositiveButton("Понятно",null).show()
+        AlertDialog.Builder(this).setTitle("Розрахунок комунальних послуг").setMessage(report)
+            .setPositiveButton("Зрозуміло",null).show()
     }
     private fun saveMonth() {
         val key="history_$address"; val arr=JSONArray(prefs.getString(key,"[]"))
